@@ -9,6 +9,33 @@ client = udp_client.SimpleUDPClient(SC_IP, SC_PORT)
 
 VOWELS = set("aeiouyAEIOUY")
 
+CATALOG = {
+    "1": {
+        "title": "Augustine — Confessions (Contemplative / Memory)",
+        "file": "texts/augustine_confessions.txt",
+        "base_freq": 110.0,
+        "tempo": 0.35,
+    },
+    "2": {
+        "title": "Dante — Divine Comedy (Dramatic / Threshold)",
+        "file": "texts/dante_inferno.txt",
+        "base_freq": 98.0,
+        "tempo": 0.30,
+    },
+    "3": {
+        "title": "Beowulf (Heroic / Sub-bass & Percussion)",
+        "file": "texts/beowulf.txt",
+        "base_freq": 73.42,
+        "tempo": 0.28,
+    },
+    "4": {
+        "title": "Francois Villon — Ballade (Melancholic / Lyrical)",
+        "file": "texts/villon_ballade.txt",
+        "base_freq": 146.83,
+        "tempo": 0.32,
+    },
+}
+
 
 def analyze_sentence(sentence: str):
     words = re.findall(r"\b\w+\b", sentence)
@@ -19,7 +46,7 @@ def analyze_sentence(sentence: str):
     vowel_count = sum(1 for ch in letters if ch in VOWELS)
     vowel_ratio = vowel_count / len(letters) if letters else 0.5
     avg_word_len = sum(len(w) for w in words) / len(words)
-    has_bell_trigger = 1 if any(p in sentence for p in ["?", "!", ";"]) else 0
+    has_bell_trigger = 1 if any(p in sentence for p in ["?", "!", ";", ":"]) else 0
 
     return {
         "word_count": len(words),
@@ -29,17 +56,20 @@ def analyze_sentence(sentence: str):
     }
 
 
-def stream_text_to_sc(filepath: str, tempo_scale: float = 0.35):
-    path = Path(filepath)
+def stream_text_to_sc(entry: dict):
+    path = Path(entry["file"])
     if not path.exists():
-        print(f"[Error] File not found: {filepath}")
+        print(f"[Error] File not found: {path}")
         return
 
     raw_text = path.read_text(encoding="utf-8")
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw_text) if s.strip()]
 
-    print(f"--- Starting sonification: {path.name} ({len(sentences)} segments) ---")
-    print(f"--- Sending OSC messages to {SC_IP}:{SC_PORT} ---\n")
+    base_freq = entry["base_freq"]
+    client.send_message("/atlas/basefreq", float(base_freq))
+
+    print(f"\n=== {entry['title']} ===")
+    print(f"Base Frequency: {base_freq} Hz | Segments: {len(sentences)}\n")
 
     scale_ratios = [1.0, 1.125, 1.25, 1.5, 1.667, 2.0]
 
@@ -58,7 +88,7 @@ def stream_text_to_sc(filepath: str, tempo_scale: float = 0.35):
 
         if metrics["bell_trigger"] == 1:
             pitch_mult = scale_ratios[idx % len(scale_ratios)]
-            client.send_message("/atlas/bell", float(220.0 * pitch_mult))
+            client.send_message("/atlas/bell", float(base_freq * 2.0 * pitch_mult))
 
         print(f'[{idx}/{len(sentences)}] "{sentence[:55]}..."')
         print(
@@ -66,11 +96,20 @@ def stream_text_to_sc(filepath: str, tempo_scale: float = 0.35):
             f"Decay: {room_decay:.1f}s | Bell: {bool(metrics['bell_trigger'])}"
         )
 
-        wait_time = max(1.2, metrics["word_count"] * tempo_scale)
+        wait_time = max(1.2, metrics["word_count"] * entry["tempo"])
         time.sleep(wait_time)
 
     print("\n--- Sonification finished ---")
 
 
 if __name__ == "__main__":
-    stream_text_to_sc("texts/augustine_confessions.txt", tempo_scale=0.35)
+    print("EchoForma — Medieval Literature Text-to-OSC Sonifier")
+    for key, item in CATALOG.items():
+        print(f"  [{key}] {item['title']}")
+
+    choice = input("\nSelect a text to sonify (1-4): ").strip()
+    if choice in CATALOG:
+        stream_text_to_sc(CATALOG[choice])
+    else:
+        print("Invalid selection. Running default (1)...")
+        stream_text_to_sc(CATALOG["1"])
